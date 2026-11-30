@@ -1,0 +1,13 @@
+{
+  "name": "blackhole-simulator",
+  "version": "1.0.0",
+  "private": true,
+  "description": "블랙홀 시뮬레이터 웹 서버",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2"
+  }
+}

@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>블랙홀 시뮬레이션 | 블랙홀 시뮬레이터</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700&family=Noto+Sans+KR:wght@300;400;500;700&display=swap" rel="stylesheet">
+
+  <link rel="stylesheet" href="css/simulation.css">
+</head>
+<body>
+  <!-- 시뮬레이션 화면 전체 (js/simulation.js) -->
+  <canvas id="sim"></canvas>
+
+  <!-- ===== 1. 시작 패널: 어떻게 즐길지 고른다 ===== -->
+  <section id="setup" class="setup">
+    <div class="setup-card">
+      <a href="index.html" class="back">← 처음으로</a>
+      <h1>블랙홀 시뮬레이션</h1>
+      <p class="desc">닉네임을 정하고, 어떻게 즐길지 골라 주세요.</p>
+
+      <h2 class="label">닉네임 <small class="label-note">블랙홀 이름으로 쓰여요</small></h2>
+      <input id="nameInput" class="name-input" type="text" maxlength="12" placeholder="이름 없는 블랙홀">
+
+      <div class="mode-options">
+        <button id="playBtn" class="mode-card" type="button">
+          <i>🕳️</i>
+          <span>
+            <b>블랙홀 조종하기</b>
+            <small>도시 한복판에 떨어진 블랙홀을 직접 움직여, 도시부터 우주 전체까지 삼켜 보세요.</small>
+          </span>
+        </button>
+        <button id="observeBtn" class="mode-card" type="button">
+          <i>🔭</i>
+          <span>
+            <b>우주 관측하기</b>
+            <small>도시를 건너뛰고 바로 태양계로. 블랙홀을 던지고, 시점을 움직이며 우주 끝까지 둘러보세요.</small>
+          </span>
+        </button>
+        <button id="gameBtn" class="mode-card" type="button">
+          <i>🧑‍🚀</i>
+          <span>
+            <b>블랙홀 피하기 <em class="mode-tag">미니게임</em></b>
+            <small>우주인이 되어 운석과 블랙홀을 피해 우주 끝까지 탈출! 닉네임을 정하고 이번 달 1위에 도전하세요.</small>
+          </span>
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== 2. 시뮬레이션 계기판 ===== -->
+  <div id="hud" class="hud hidden">
+    <div class="panel hud-info">
+      <div class="hud-name" id="hudName"></div>
+      <div class="hud-place" id="hudPlace"></div>
+      <!-- 다음 목적지와 진행 막대: 미니게임에서만 보인다 -->
+      <div class="hud-stage" id="hudStage"></div>
+      <div class="progress"><div id="progressBar"></div></div>
+    </div>
+
+    <div class="panel hud-size">
+      <div class="hud-label">블랙홀 크기</div>
+      <div class="hud-big" id="hudSize">-</div>
+      <div class="hud-label">경과 시간</div>
+      <div class="hud-time" id="hudTime">00:00</div>
+    </div>
+
+    <!-- 미니게임 계기판 (js/escapegame.js) -->
+    <div class="panel hud-game">
+      <div class="hud-label">지구에서 거리</div>
+      <div class="hud-big" id="gameDist">-</div>
+      <div class="hud-time" id="gameScore">0점</div>
+      <div class="hud-hearts" id="gameHearts"></div>
+    </div>
+
+    <div class="hud-controls">
+      <button id="speedBtn" type="button" title="속도">×1</button>
+      <button id="soundBtn" type="button" title="소리">🔊</button>
+      <a href="index.html" title="처음으로">🏠</a>
+    </div>
+
+    <p class="hint" id="hint"></p>
+  </div>
+
+  <!-- ===== 태양계 시뮬레이터 조작 패널 (js/solarsim.js) ===== -->
+  <div id="simPanel" class="sim-panel hidden">
+    <div class="sim-row">
+      <span class="sim-label">블랙홀 질량</span>
+      <div id="simMass" class="sim-mass"></div>
+    </div>
+    <div class="sim-row">
+      <span class="sim-label">시간</span>
+      <button id="simSlower" type="button">−</button>
+      <span id="simSpeed" class="sim-speed"></span>
+      <button id="simFaster" type="button">+</button>
+      <span id="simYear" class="sim-year">0.0년</span>
+      <button id="simReset" type="button">↺ 처음부터</button>
+      <button id="simNext" type="button" class="sim-next">다음 단계 →</button>
+    </div>
+    <div class="sim-row">
+      <span class="sim-label">보기</span>
+      <button id="simZoomOut" type="button" title="축소 (마우스 휠, − 키)">🔭 −</button>
+      <button id="simZoomIn" type="button" title="확대 (마우스 휠, + 키)">🔍 +</button>
+      <button id="simRealSize" type="button">실제 크기</button>
+      <span class="sim-label">따라가기</span>
+      <button id="simFocusPrev" type="button" title="이전 천체">◀</button>
+      <span id="simFocusName" class="sim-speed">태양</span>
+      <button id="simFocusNext" type="button" title="다음 천체">▶</button>
+    </div>
+    <div class="sim-row">
+      <span class="sim-label">이동</span>
+      <button id="simJumpSolar" type="button">🪐 태양계</button>
+      <button id="simJumpGalaxy" type="button">🌌 우리 은하</button>
+      <button id="simJumpUniverse" type="button">🌐 우주 끝</button>
+      <button id="simAstro" type="button" disabled>🧑‍🚀 우주인 되기</button>
+    </div>
+  </div>
+  <div id="simLog" class="sim-log hidden"></div>
+
+  <!-- ===== 지구 단계 조작 패널 (js/earthsim.js) ===== -->
+  <div id="earthPanel" class="sim-panel hidden">
+    <div class="sim-row">
+      <span class="sim-label">보기</span>
+      <button id="earthZoomOut" type="button" title="축소 (마우스 휠)">🔭 −</button>
+      <button id="earthZoomIn" type="button" title="확대 (마우스 휠)">🔍 +</button>
+      <button id="earthNext" type="button" class="sim-next" disabled>다음 단계 →</button>
+    </div>
+  </div>
+
+  <!-- 해설 문구, 단계 제목 -->
+  <div id="narration" class="narration"></div>
+  <div id="stageTitle" class="stage-title">
+    <small id="stageTitleSmall"></small>
+    <strong id="stageTitleBig"></strong>
+  </div>
+
+  <!-- ===== 3. 엔딩 ===== -->
+  <section id="ending" class="ending hidden">
+    <div class="ending-card">
+      <p class="ending-small">그리고 새로운 우주가 시작되었습니다</p>
+      <h1>THE END</h1>
+      <p class="ending-result" id="endingResult"></p>
+
+      <div class="ending-buttons">
+        <button id="restartBtn" type="button" class="install-btn">다시 하기</button>
+        <a href="index.html" class="ghost-btn">처음으로</a>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== 4. 미니게임 시작 전: 이번 달 순위표와 닉네임 ===== -->
+  <section id="gameLobby" class="ending hidden">
+    <div class="ending-card">
+      <p class="ending-small">MINI GAME</p>
+      <h1 class="lobby-title">🧑‍🚀 블랙홀 피하기</h1>
+      <p class="lobby-desc">
+        운석과 우주 쓰레기를 피하고, 블랙홀의 중력을 이겨내며 우주 끝까지 탈출하세요.<br>
+        큰 블랙홀일수록 중력이 강해요. 🖱️ 마우스·손가락 / ⌨️ 방향키·WASD
+      </p>
+
+      <h2 id="lobbyMonth">이번 달 순위</h2>
+      <ol id="lobbyList" class="record-list"></ol>
+      <p class="lobby-reset">순위표는 매달 1일에 새로 시작해요</p>
+
+      <label class="lobby-label" for="nickInput">닉네임 <small>순위표에 표시돼요</small></label>
+      <input id="nickInput" class="name-input" type="text" maxlength="12" placeholder="닉네임 (2~12자)">
+      <p class="lobby-error" id="nickError"></p>
+
+      <div class="ending-buttons">
+        <button id="lobbyStart" type="button" class="install-btn">게임 시작</button>
+        <button id="lobbyBack" type="button" class="ghost-btn">뒤로</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== 5. 미니게임 결과 ===== -->
+  <section id="gameOver" class="ending hidden">
+    <div class="ending-card">
+      <p class="ending-small" id="goSmall"></p>
+      <h1 id="goTitle">GAME OVER</h1>
+      <p class="ending-result" id="goResult"></p>
+
+      <h2 id="goMonth">이번 달 순위</h2>
+      <ol id="goList" class="record-list"></ol>
+
+      <div class="ending-buttons">
+        <button id="goRetry" type="button" class="install-btn">다시 도전</button>
+        <button id="goMenu" type="button" class="ghost-btn">처음 화면으로</button>
+      </div>
+    </div>
+  </section>
+
+  <script src="js/simulation.js"></script>
+  <script src="js/citysim.js"></script>
+  <script src="js/earthsim.js"></script>
+  <script src="js/solarsim.js"></script>
+  <script src="js/escapegame.js"></script>
+</body>
+</html>
