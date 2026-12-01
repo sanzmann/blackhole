@@ -2,12 +2,13 @@
 //  미니게임: 블랙홀 피하기
 //
 //  우주인을 움직여 운석·우주 쓰레기·인공위성·우주 정거장·우주선·행성을 피하며
-//  지구에서 출발해 관측 가능한 우주의 끝까지 나아간다.
+//  지구에서 출발해 관측 가능한 우주의 끝까지, 그리고 그 너머로 끝없이 나아간다 (점수 = 간 거리).
 //  앞으로 갈수록 블랙홀이 하나둘 늘어나고, 블랙홀마다 중력의 세기가 다르다.
+//  우주의 끝을 넘으면 한 구간마다 블랙홀이 더 많아지고, 더 커지고, 더 빨라진다.
 //  블랙홀의 크기(사건의 지평선 반지름)는 질량에 비례하므로, 중력도 크기에 비례하게 했다.
 //    가속도 a = GRAV × (블랙홀 반지름) / (거리)²
 //
-//  기록은 지금은 localStorage에 저장한다 (나중에 서버로 보낼 수 있게 saveScore 한 곳에 모아 둠).
+//  기록은 서버(server.js의 /api/scores)로 보내고, 순위표도 서버에서 받아 온다.
 //  simulation.js의 전역 변수와 함수(ctx, width, height, unit, state, drawHole ...)를 함께 쓴다.
 // ============================================================
 
@@ -21,7 +22,7 @@ const escapeGame = (function () {
 
   // 지나가는 곳 (지구에서의 실제 거리 m). 구간 사이는 로그로 이어서 거리를 보여준다
   const PLACES = [
-    { name: "지구 궤도", m: 4e5, fact: "지구를 떠납니다. 블랙홀을 피해 우주 끝까지 가 보세요!" },
+    { name: "지구 궤도", m: 4e5, fact: "지구를 떠납니다. 블랙홀을 피해 최대한 멀리 가 보세요!" },
     { name: "달", m: 3.84e8, fact: "달을 지납니다. 빛으로 1.3초 걸리는 거리예요." },
     { name: "화성 궤도", m: 7.8e10, fact: "화성 궤도. 빛으로 약 4분 거리예요." },
     { name: "소행성대", m: 3.3e11, fact: "소행성대! 운석이 많아집니다." },
@@ -34,19 +35,29 @@ const escapeGame = (function () {
     { name: "프록시마 센타우리", m: 4e16, fact: "태양 다음으로 가까운 별. 빛으로 4.2년 거리예요." },
     { name: "우리 은하 바깥", m: 9.5e20, fact: "우리 은하를 벗어났습니다. 별 수천억 개가 뒤에 있어요." },
     { name: "안드로메다 은하", m: 2.4e22, fact: "250만 광년 떨어진 이웃 은하예요." },
-    { name: "관측 가능한 우주의 끝", m: 4.4e26, fact: "우주 밖으로!" }
+    { name: "관측 가능한 우주의 끝", m: 4.4e26, fact: "관측 가능한 우주의 끝을 넘었습니다! 여기서부터는 끝이 없어요. 갈수록 더 어려워집니다." }
   ];
-  const GOAL = (PLACES.length - 1) * SEG;
+  const LAST = PLACES.length - 1;   // 관측 가능한 우주의 끝. 여기부터는 끝없이 어려워진다
 
-  // 구간마다 동시에 있을 수 있는 블랙홀 개수
+  // 우주의 끝을 넘어 몇 구간 더 갔는지 (그 전에는 0)
+  function beyond(seg) { return Math.max(0, seg - LAST); }
+
+  // 구간마다 동시에 있을 수 있는 블랙홀 개수 (우주의 끝을 넘으면 두 구간마다 하나씩, 최대 10개)
   const HOLE_COUNT = [1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 5, 5, 6, 6];
+  function holeCount(seg) {
+    return seg < HOLE_COUNT.length ? HOLE_COUNT[seg] : Math.min(10, 6 + Math.floor(beyond(seg) / 2));
+  }
+
+  // 구간 이름: 우주의 끝 너머는 "우주 너머 1단계, 2단계 …"
+  function placeOf(seg) { return seg <= LAST ? PLACES[seg].name : `우주 너머 ${beyond(seg)}단계`; }
 
   // 구간마다 나오는 장애물 비율
   function obstacleTable(seg) {
     if (seg < 2) return { debris: 5, satellite: 3, station: 1, ship: 2, meteor: 1 };
     if (seg < 4) return { meteor: 7, debris: 2, ship: 1 };
     if (seg < 8) return { meteor: 4, planet: 1, ship: 1, debris: 1 };
-    return { meteor: 4, planet: 1, ship: 2 };
+    if (seg < LAST) return { meteor: 4, planet: 1, ship: 2 };
+    return { meteor: 4, planet: 1, ship: 3, debris: 2 };
   }
 
   let active = false;
@@ -406,7 +417,7 @@ const escapeGame = (function () {
 
   // ===== 만들기 =====
   function spawnHole() {
-    const r = Math.min(50, rand(13, 18 + seg * 2.4)) * S;
+    const r = Math.min(50 + beyond(seg) * 3, 72, rand(13, 18 + seg * 2.4)) * S;   // 우주 너머에서는 더 큰 블랙홀도
     const nr = noReturn(r);
     let y = 0;
     for (let tries = 0; tries < 8; tries++) {
@@ -490,26 +501,27 @@ const escapeGame = (function () {
     phaseT += dt;
 
     // 화면이 흐르는 속도: 멀리 갈수록 빨라진다
-    const target = phase === "clear" ? 900 * S : Math.min(430, 180 + seg * 18) * S;
+    const target = (Math.min(430, 180 + seg * 18) + Math.min(220, beyond(seg) * 20)) * S;
     scroll += (target - scroll) * Math.min(1, dt * 1.5);
     if (phase === "over") scroll *= 1 - Math.min(1, dt * 0.8);
-    if (phase === "play" || phase === "clear") dist += scroll / S * dt;
+    if (phase === "play") dist += scroll / S * dt;
 
     // 다음 구간
-    const newSeg = Math.min(PLACES.length - 1, Math.floor(dist / SEG));
+    const newSeg = Math.floor(dist / SEG);
     if (newSeg > seg && phase === "play") {
-      const before = HOLE_COUNT[seg];
+      const before = holeCount(seg);
       seg = newSeg;
-      const place = PLACES[seg];
-      if (seg === PLACES.length - 1) {
-        startClear();
+      let text;
+      if (seg <= LAST) {
+        showTitle(`${seg} / ${LAST}`, PLACES[seg].name);
+        text = PLACES[seg].fact;
       } else {
-        showTitle(`${seg} / ${PLACES.length - 1}`, place.name);
-        let text = place.fact;
-        if (HOLE_COUNT[seg] > before) text += ` 블랙홀이 최대 ${HOLE_COUNT[seg]}개까지 나타납니다!`;
-        narrate(text, 3200);
-        thump(0.4);
+        showTitle("우주 너머", `${beyond(seg)}단계`);
+        text = "더 빨라지고, 블랙홀이 더 커집니다!";
       }
+      if (holeCount(seg) > before) text += ` 블랙홀이 최대 ${holeCount(seg)}개까지 나타납니다!`;
+      narrate(text, 3200);
+      thump(seg === LAST ? 1.2 : 0.4);
       if (LANDMARK[seg]) {
         const R = rand(140, 200) * S;
         landmarks.push({ x: width + R, y: rand(height * 0.2, height * 0.8), R, img: sprites.planet[LANDMARK[seg]] });
@@ -536,7 +548,6 @@ const escapeGame = (function () {
 
     if (phase === "fall" && phaseT > 1.6) finish("hole");
     if (phase === "boom" && phaseT > 1.4) finish("crash");
-    if (phase === "clear" && phaseT > 3) finish("clear");
 
     // 가까운 블랙홀의 중력이 셀수록 배경음이 낮아진다
     pitchTimer += dt;
@@ -567,9 +578,9 @@ const escapeGame = (function () {
     if (phase === "play") {
       holeGap -= scroll / S * dt;
       const onScreen = holes.filter(h => h.x > -h.nr).length;
-      if (holeGap <= 0 && onScreen < HOLE_COUNT[seg]) {
+      if (holeGap <= 0 && onScreen < holeCount(seg)) {
         spawnHole();
-        holeGap = rand(380, 700) - seg * 15;
+        holeGap = Math.max(150, rand(380, 700) - seg * 15);
       }
     }
     for (let i = holes.length - 1; i >= 0; i--) {
@@ -586,7 +597,8 @@ const escapeGame = (function () {
       spawnTimer -= dt;
       if (spawnTimer <= 0) {
         spawnThing(pickType());
-        spawnTimer = lerp(1.05, 0.38, clamp(seg / 12, 0, 1)) * rand(0.7, 1.3);
+        // 멀리 갈수록 장애물이 자주 나온다 (우주 너머에서는 구간마다 8%씩 더 자주, 최대 0.18초 간격)
+        spawnTimer = Math.max(0.18, lerp(1.05, 0.38, clamp(seg / 12, 0, 1)) * Math.pow(0.92, beyond(seg))) * rand(0.7, 1.3);
       }
     }
     for (let i = things.length - 1; i >= 0; i--) {
@@ -628,12 +640,6 @@ const escapeGame = (function () {
       return;
     }
     if (phase === "boom" || phase === "over") return;
-    if (phase === "clear") {
-      p.vx += T * dt;
-      p.x += p.vx * dt;
-      p.y += (height * 0.5 - p.y) * Math.min(1, dt * 2);
-      return;
-    }
 
     // 제트팩: 마우스를 따라가거나 방향키로 민다
     let ax = 0, ay = 0;
@@ -720,15 +726,6 @@ const escapeGame = (function () {
     }
   }
 
-  function startClear() {
-    phase = "clear";
-    phaseT = 0;
-    showTitle("CLEAR!", "우주 밖으로 탈출!");
-    narrate("관측 가능한 우주의 끝을 넘었습니다!", 3000);
-    thump(1.2);
-  }
-
-
   // ===== 게임 끝: 기록 저장, 결과 화면 =====
   const CAUSE_TEXT = {
     hole: "블랙홀에 빨려 들어갔습니다",
@@ -737,17 +734,28 @@ const escapeGame = (function () {
     satellite: "인공위성에 부딪혔습니다",
     station: "우주 정거장에 부딪혔습니다",
     ship: "우주선과 부딪혔습니다",
-    planet: "행성에 부딪혔습니다",
-    clear: "관측 가능한 우주의 끝을 넘었습니다"
+    planet: "행성에 부딪혔습니다"
   };
 
-  function score() { return Math.floor(dist / 10) + (cause === "clear" ? 1000 : 0); }
+  function score() { return Math.floor(dist / 10); }
   function realDistance() {
-    const i = Math.min(PLACES.length - 2, Math.floor(dist / SEG));
-    const f = clamp(dist / SEG - i, 0, 1);
-    return Math.exp(lerp(Math.log(PLACES[i].m), Math.log(PLACES[i + 1].m), f));
+    const x = dist / SEG;
+    // 우주의 끝 너머: 한 구간마다 거리가 약 3배씩 (10^0.5)
+    if (x >= LAST) return PLACES[LAST].m * Math.pow(10, (x - LAST) * 0.5);
+    const i = Math.floor(x);
+    return Math.exp(lerp(Math.log(PLACES[i].m), Math.log(PLACES[i + 1].m), x - i));
   }
-  function placeName() { return PLACES[Math.min(PLACES.length - 1, Math.floor(dist / SEG))].name; }
+  function placeName() { return placeOf(Math.floor(dist / SEG)); }
+
+  // 거리 글자: 우주 너머로 아주 멀어지면 '경', '해' 단위를 쓰고, 그보다 크면 10의 거듭제곱으로
+  function distanceText() {
+    const m = realDistance();
+    const ly = m / 9.461e15;
+    if (ly < 1e16) return formatLength(m);
+    if (ly < 1e20) return (ly / 1e16).toFixed(1) + "경 광년";
+    if (ly < 1e24) return (ly / 1e20).toFixed(1) + "해 광년";
+    return "10^" + Math.floor(Math.log10(ly)) + " 광년";
+  }
 
   // ===== 이번 달 순위표 =====
   // 기록마다 "2026-11" 같은 달을 붙여 두고, 이번 달 기록만 보여준다 (달이 바뀌면 새 순위표)
@@ -800,7 +808,7 @@ const escapeGame = (function () {
       const li = document.createElement("li");
       if (highlightName && sameName(r.name, highlightName)) li.className = "latest";
       const medal = ["👑", "🥈", "🥉"][i] || `${i + 1}.`;
-      li.innerHTML = `<span>${medal} ${escapeHtml(r.name)} · ${r.place}${r.clear ? " 🏁" : ""}</span><span>${r.score.toLocaleString()}점</span>`;
+      li.innerHTML = `<span>${medal} ${escapeHtml(r.name)} · ${escapeHtml(r.place)}</span><span>${r.score.toLocaleString()}점</span>`;
       ol.appendChild(li);
     });
   }
@@ -816,7 +824,7 @@ const escapeGame = (function () {
 
     const rec = {
       name: settings.name, score: score(), place: placeName(),
-      seconds: Math.round(state.elapsed), clear: cause === "clear",
+      seconds: Math.round(state.elapsed),
       date: new Date().toLocaleDateString("ko-KR"), month: monthKey()
     };
     const saved = await saveScore(rec);
@@ -829,9 +837,9 @@ const escapeGame = (function () {
     else rankText = `내 이번 달 최고 기록은 ${saved.best.score.toLocaleString()}점 (<b>${lastRank + 1}위</b>)`;
 
     document.getElementById("goSmall").textContent = CAUSE_TEXT[cause] || "";
-    document.getElementById("goTitle").textContent = cause === "clear" ? "ESCAPED!" : "GAME OVER";
+    document.getElementById("goTitle").textContent = "GAME OVER";
     document.getElementById("goResult").innerHTML =
-      `<b>${rec.place}</b> 너머, 지구에서 <b>${formatLength(realDistance())}</b>까지 갔습니다<br>` +
+      `<b>${rec.place}</b> 너머, 지구에서 <b>${distanceText()}</b>까지 갔습니다<br>` +
       `점수 <b>${rec.score.toLocaleString()}</b>점 · ${formatTime(rec.seconds)}<br>` + rankText;
 
     document.getElementById("goMonth").textContent = `${monthLabel()} 순위`;
@@ -845,10 +853,16 @@ const escapeGame = (function () {
   }
 
   function updateGameHud(force) {
-    const i = Math.min(PLACES.length - 2, Math.floor(dist / SEG));
-    hudStage.textContent = `${i + 1}/${PLACES.length - 1} · ${PLACES[i + 1].name}(으)로`;
-    progressBar.style.width = (clamp(dist / GOAL, 0, 1) * 100) + "%";
-    document.getElementById("gameDist").textContent = formatLength(realDistance());
+    const i = Math.floor(dist / SEG);
+    if (i < LAST) {
+      hudStage.textContent = `${i + 1}/${LAST} · ${PLACES[i + 1].name}(으)로`;
+      progressBar.style.width = (clamp(dist / (LAST * SEG), 0, 1) * 100) + "%";
+    } else {
+      // 우주 너머: 막대는 다음 단계까지 얼마나 남았는지
+      hudStage.textContent = `우주 너머 · ${beyond(i) + 1}단계로`;
+      progressBar.style.width = ((dist / SEG - i) * 100) + "%";
+    }
+    document.getElementById("gameDist").textContent = distanceText();
     document.getElementById("gameScore").textContent = score().toLocaleString() + "점";
     document.getElementById("gameHearts").textContent = "❤️".repeat(Math.max(0, hp)) + "🖤".repeat(MAX_HP - Math.max(0, hp));
     hudTime.textContent = formatTime(state.elapsed);
@@ -901,10 +915,6 @@ const escapeGame = (function () {
     drawPlayer();
     drawDanger();
 
-    if (phase === "clear") {
-      ctx.fillStyle = `rgba(255, 255, 255, ${clamp((phaseT - 1) / 2, 0, 1)})`;
-      ctx.fillRect(0, 0, width, height);
-    }
   }
 
   // 시공간 격자: 블랙홀 쪽으로 휘어서 중력이 어디서 얼마나 센지 보인다
@@ -1002,7 +1012,7 @@ const escapeGame = (function () {
 
   function drawPlayer() {
     const p = player;
-    if (phase === "boom" || phase === "over" && cause !== "clear") return;
+    if (phase === "boom" || phase === "over") return;
     const size = 34 * S;
     ctx.save();
     ctx.translate(p.x, p.y);
@@ -1036,8 +1046,8 @@ const escapeGame = (function () {
         ctx.fill();
       }
       // 제트팩 불꽃 (미는 방향의 반대쪽)
-      if (p.thrust || phase === "clear") {
-        const ang = phase === "clear" ? Math.PI : Math.atan2(-p.ay, -p.ax);
+      if (p.thrust) {
+        const ang = Math.atan2(-p.ay, -p.ax);
         const fl = size * (0.45 + Math.random() * 0.3);
         const bx = Math.cos(ang) * size * 0.3, by = Math.sin(ang) * size * 0.3;
         const g2 = ctx.createRadialGradient(bx, by, 0, bx, by, fl);

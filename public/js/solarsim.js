@@ -163,7 +163,6 @@ const solarSim = (function () {
   let noticed = {};     // 한 번만 알려줄 사건들
   let rocks = [];       // 행성 가까이에서 보이는 암석 조각
   let rocksFor = null;  // 암석 조각을 만들어 둔 행성
-  let astro = null;     // 우주인 모드: 블랙홀을 기준으로 한 위치와 속도
   const keys = {};      // 지금 눌려 있는 키
 
   const LY = 63241;                 // 1광년 = 63,241 AU
@@ -205,24 +204,13 @@ const solarSim = (function () {
     const c = camera;
     c.F = Math.max(width, height) * 0.8;   // 원근 정도 (클수록 망원)
     let look;
-    if (astro) {
-      // 우주인 모드: 우주인 등 뒤에서 블랙홀 쪽을 바라본다
-      const b = bhPos();
-      const r = Math.hypot(astro.x, astro.y, astro.z) || 1;
-      const ux = astro.x / r, uy = astro.y / r, uz = astro.z / r;   // 블랙홀 → 우주인 방향
-      const ax = b.x + astro.x, ay = b.y + astro.y, az = astro.z;
-      c.C = { x: ax + ux * 0.26, y: ay + uy * 0.26, z: az + uz * 0.26 + 0.05 };
-      // 우주인이 아래쪽 패널에 가리지 않게, 우주인보다 살짝 아래를 바라봐서 화면 위쪽에 오게 한다
-      look = { x: lerp(ax, b.x, 0.5), y: lerp(ay, b.y, 0.5), z: lerp(az, 0, 0.5) - 0.07 };
-    } else {
-      const cp = Math.cos(c.pitch);
-      c.C = {
-        x: c.fx + c.dist * cp * Math.cos(c.yaw),
-        y: c.fy + c.dist * cp * Math.sin(c.yaw),
-        z: c.fz + c.dist * Math.sin(c.pitch)
-      };
-      look = { x: c.fx, y: c.fy, z: c.fz };
-    }
+    const cp = Math.cos(c.pitch);
+    c.C = {
+      x: c.fx + c.dist * cp * Math.cos(c.yaw),
+      y: c.fy + c.dist * cp * Math.sin(c.yaw),
+      z: c.fz + c.dist * Math.sin(c.pitch)
+    };
+    look = { x: c.fx, y: c.fy, z: c.fz };
     let fx = look.x - c.C.x, fy = look.y - c.C.y, fz = look.z - c.C.z;
     const fl = Math.hypot(fx, fy, fz) || 1;
     fx /= fl; fy /= fl; fz /= fl;
@@ -275,7 +263,7 @@ const solarSim = (function () {
   }
 
   function holeScreenR(m, depth) {
-    const world = astro ? 0.035 + 0.03 * Math.cbrt(m) : realSize ? 1.97e-8 * m : 0.012 + 0.02 * Math.cbrt(m);
+    const world = realSize ? 1.97e-8 * m : 0.012 + 0.02 * Math.cbrt(m);
     return Math.max(camera.F * world / depth, bhScreenRadius(m) * 0.6);
   }
 
@@ -389,7 +377,6 @@ const solarSim = (function () {
     years = 0;
     aim = null;
     drag = null;
-    astro = null;
     sunGone = false;
     sunNoticeShown = false;
     goneTimer = 0;
@@ -437,7 +424,6 @@ const solarSim = (function () {
     active = false;
     aim = null;
     drag = null;
-    astro = null;
     for (const k in keys) delete keys[k];
     panel.classList.add("hidden");
     logBox.classList.add("hidden");
@@ -679,7 +665,7 @@ const solarSim = (function () {
   }
 
   canvas.addEventListener("pointerdown", function (e) {
-    if (!active || state.mode !== "play" || astro) return;
+    if (!active || state.mode !== "play") return;
     try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* 지원하지 않는 환경은 무시 */ }
     // 블랙홀을 던지기 전: 끌면 조준. 던진 뒤: 끌면 시점 회전
     if (!bh && !state.paused) {
@@ -729,78 +715,6 @@ const solarSim = (function () {
   });
 
 
-  // ===== 우주인 모드 =====
-  // 우주인이 되어 블랙홀 근처를 떠다닌다. 블랙홀이 살짝 끌어당기지만 안전 거리 안으로는 들어가지 않는다
-  const ASTRO_MIN = 0.32, ASTRO_MAX = 5;   // 블랙홀과의 최소·최대 거리 (AU)
-
-  function enterAstro() {
-    if (!bh) return;
-    // 지금 카메라가 있는 쪽으로 블랙홀에서 1.4 AU 떨어진 곳에서 시작
-    const b = bhPos();
-    let dx = camera.C.x - b.x, dy = camera.C.y - b.y;
-    const l = Math.hypot(dx, dy) || 1;
-    astro = { x: dx / l * 1.4, y: dy / l * 1.4, z: 0.03, vx: 0, vy: 0, vz: 0, pull: 0 };
-    aim = null;
-    drag = null;
-    renderPanel();
-    addLog("🧑‍🚀 우주인이 되었습니다. 방향키로 움직여 보세요. 블랙홀이 조금씩 끌어당겨요.", true);
-    hintEl.textContent = "⌨️ ↑ 블랙홀 쪽으로 · ↓ 멀어지기 · ← → 옆으로";
-  }
-
-  function exitAstro() {
-    astro = null;
-    setFocus(bh || bodies[0]);
-    camera.distTarget = 3;
-    renderPanel();
-    hintEl.textContent = "⌨️ 방향키·끌기: 시점 회전 · 휠: 확대/축소 · 천체 클릭: 따라가기";
-  }
-
-  function updateAstro(dt) {
-    const r = Math.hypot(astro.x, astro.y, astro.z) || 1;
-    const ux = astro.x / r, uy = astro.y / r, uz = astro.z / r;   // 블랙홀 → 우주인 방향
-
-    // 블랙홀의 끌어당김: 가까울수록 강해지지만 제트팩(0.3)보다는 약하게 제한한다
-    const pull = Math.min(0.2, 0.07 * Math.cbrt(bh.m) / (r * r + 0.03));
-    astro.pull = pull;
-    let ax = -ux * pull, ay = -uy * pull, az = -uz * pull;
-
-    // 제트팩: ↑ 블랙홀 쪽, ↓ 반대쪽, ← → 옆으로
-    const T = 0.3;
-    const sx = -uy, sy = ux;   // 옆 방향
-    if (keys.ArrowUp || keys.KeyW) { ax -= ux * T; ay -= uy * T; }
-    if (keys.ArrowDown || keys.KeyS) { ax += ux * T; ay += uy * T; }
-    if (keys.ArrowLeft || keys.KeyA) { ax += sx * T; ay += sy * T; }
-    if (keys.ArrowRight || keys.KeyD) { ax -= sx * T; ay -= sy * T; }
-    astro.thrust = !!(keys.ArrowUp || keys.ArrowDown || keys.ArrowLeft || keys.ArrowRight || keys.KeyW || keys.KeyA || keys.KeyS || keys.KeyD);
-
-    astro.vx += ax * dt;
-    astro.vy += ay * dt;
-    astro.vz += az * dt;
-    const damp = 1 - Math.min(1, dt * 0.9);   // 우주복의 자세 제어 장치가 속도를 조금씩 줄여 준다
-    astro.vx *= damp; astro.vy *= damp; astro.vz *= damp;
-    astro.x += astro.vx * dt;
-    astro.y += astro.vy * dt;
-    astro.z += astro.vz * dt;
-
-    // 안전 거리: 더 가까이는 못 간다 (안쪽으로 향하는 속도를 없앤다)
-    const r2 = Math.hypot(astro.x, astro.y, astro.z) || 1;
-    const limit = r2 < ASTRO_MIN ? ASTRO_MIN : r2 > ASTRO_MAX ? ASTRO_MAX : 0;
-    if (limit) {
-      const k = limit / r2;
-      astro.x *= k; astro.y *= k; astro.z *= k;
-      const nx = astro.x / limit, ny = astro.y / limit, nz = astro.z / limit;
-      const vr = astro.vx * nx + astro.vy * ny + astro.vz * nz;
-      if ((limit === ASTRO_MIN && vr < 0) || (limit === ASTRO_MAX && vr > 0)) {
-        astro.vx -= nx * vr; astro.vy -= ny * vr; astro.vz -= nz * vr;
-      }
-      if (limit === ASTRO_MIN && !noticed.safe) {
-        noticed.safe = true;
-        addLog("여기가 안전 거리의 끝이에요. 더 가까이 가면 돌아올 수 없어요.", true);
-      }
-    }
-  }
-
-
   // ===== 매 프레임 =====
   function update(dt, simDt) {
     if (!active) return;
@@ -838,35 +752,31 @@ const solarSim = (function () {
       goneTimer += dt;
       if (goneTimer > 4 && !sunNoticeShown) {
         sunNoticeShown = true;
-        addLog("태양계의 중심이 사라졌습니다. 「다음 단계 →」를 눌러 계속하세요.", true);
+        addLog("태양계의 중심이 사라졌습니다. 「엔딩 보기 →」를 누르면 블랙홀이 은하와 우주까지 삼킵니다.", true);
         document.getElementById("simNext").classList.add("pulse");
       }
     }
     document.getElementById("simYear").textContent = years.toFixed(1) + "년";
 
     // ----- 카메라 -----
-    if (astro) {
-      updateAstro(dt);
-    } else {
-      const rot = 1.3 * dt;
-      if (keys.ArrowLeft || keys.KeyA) camera.yaw += rot;
-      if (keys.ArrowRight || keys.KeyD) camera.yaw -= rot;
-      if (keys.ArrowUp || keys.KeyW) camera.pitch = Math.min(1.5, camera.pitch + rot * 0.7);
-      if (keys.ArrowDown || keys.KeyS) camera.pitch = Math.max(0.05, camera.pitch - rot * 0.7);
-      if (keys.Equal || keys.NumpadAdd) zoomBy(Math.exp(-dt * 1.8));
-      if (keys.Minus || keys.NumpadSubtract) zoomBy(Math.exp(dt * 1.8));
+    const rot = 1.3 * dt;
+    if (keys.ArrowLeft || keys.KeyA) camera.yaw += rot;
+    if (keys.ArrowRight || keys.KeyD) camera.yaw -= rot;
+    if (keys.ArrowUp || keys.KeyW) camera.pitch = Math.min(1.5, camera.pitch + rot * 0.7);
+    if (keys.ArrowDown || keys.KeyS) camera.pitch = Math.max(0.05, camera.pitch - rot * 0.7);
+    if (keys.Equal || keys.NumpadAdd) zoomBy(Math.exp(-dt * 1.8));
+    if (keys.Minus || keys.NumpadSubtract) zoomBy(Math.exp(dt * 1.8));
 
-      // 따라가던 천체가 사라졌으면 태양(없으면 블랙홀)으로
-      if (!camera.focus || camera.focus.gone) setFocus(!sun.gone ? sun : (bh || sun));
-      // 카메라는 천체에 정확히 붙어서 움직인다 (빠르게 도는 행성도 놓치지 않게)
-      const k = Math.min(1, dt * 4);
-      camera.ox *= 1 - k;
-      camera.oy *= 1 - k;
-      camera.fx = camera.focus.x + camera.ox;
-      camera.fy = camera.focus.y + camera.oy;
-      camera.dist = Math.exp(lerp(Math.log(camera.dist), Math.log(camera.distTarget), Math.min(1, dt * 5)));
-      zoomNotices();
-    }
+    // 따라가던 천체가 사라졌으면 태양(없으면 블랙홀)으로
+    if (!camera.focus || camera.focus.gone) setFocus(!sun.gone ? sun : (bh || sun));
+    // 카메라는 천체에 정확히 붙어서 움직인다 (빠르게 도는 행성도 놓치지 않게)
+    const k = Math.min(1, dt * 4);
+    camera.ox *= 1 - k;
+    camera.oy *= 1 - k;
+    camera.fx = camera.focus.x + camera.ox;
+    camera.fy = camera.focus.y + camera.oy;
+    camera.dist = Math.exp(lerp(Math.log(camera.dist), Math.log(camera.distTarget), Math.min(1, dt * 5)));
+    zoomNotices();
   }
 
   // 멀어질수록 크기를 실감할 수 있는 한마디
@@ -1185,7 +1095,7 @@ const solarSim = (function () {
     if (alpha < 0.02) return;
     const c = camera;
     const sun = bodies[0];
-    const near = astro ? 0.03 : c.dist * 0.02;
+    const near = c.dist * 0.02;
     ctx.globalAlpha = alpha;
 
     // 원래 궤도 (참고선). 지구가 있던 궤도는 점선
@@ -1285,7 +1195,7 @@ const solarSim = (function () {
 
     // 행성에 가까이 다가갔을 때만 보이는 암석 조각: 어두운 덩어리에 태양 쪽 가장자리만 빛난다
     const fb = c.focus;
-    if (!astro && fb && fb.kind === "planet" && !fb.gone && c.dist < visR(fb) * 45) {
+    if (fb && fb.kind === "planet" && !fb.gone && c.dist < visR(fb) * 45) {
       if (rocksFor !== fb) makeRocks(fb);
       const R = visR(fb);
       for (const k of rocks) {
@@ -1311,74 +1221,6 @@ const solarSim = (function () {
     list.sort((p, q) => q.s.z - p.s.z);
     for (const it of list) it.draw(it.s);
     ctx.globalAlpha = 1;
-  }
-
-  // 우주인: 블랙홀 쪽으로 살짝 늘어나고, 끌려갈수록 화면 가장자리가 어두워진다
-  function drawAstro() {
-    const b = bhPos();
-    const s = project(b.x + astro.x, b.y + astro.y, astro.z);
-    const h = project(b.x, b.y, 0);
-    const pull = astro.pull / 0.2;   // 0~1
-    const ang = Math.atan2(h.y - s.y, h.x - s.x);
-
-    // 블랙홀 쪽으로 빨려 드는 빛줄기
-    ctx.strokeStyle = `rgba(255, 210, 170, ${0.1 + pull * 0.35})`;
-    ctx.lineWidth = 1;
-    for (let i = 0; i < 46; i++) {
-      const a = i * 2.399 + state.timer * 0.05;
-      const t = (state.timer * (0.25 + pull * 0.9) + i * 0.137) % 1;
-      const d0 = Math.max(width, height) * 0.75 * (1 - t), d1 = d0 * (0.93 - pull * 0.08);
-      ctx.beginPath();
-      ctx.moveTo(h.x + Math.cos(a) * d0, h.y + Math.sin(a) * d0);
-      ctx.lineTo(h.x + Math.cos(a) * d1, h.y + Math.sin(a) * d1);
-      ctx.stroke();
-    }
-
-    // 제트팩 불꽃
-    if (astro.thrust) {
-      const g = ctx.createRadialGradient(s.x, s.y + 16, 0, s.x, s.y + 16, 22);
-      g.addColorStop(0, "rgba(160, 220, 255, 0.8)");
-      g.addColorStop(1, "rgba(120, 180, 255, 0)");
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(s.x, s.y + 16, 22, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // 우주인 (끌려가는 방향으로 살짝 늘어나고 흔들린다)
-    ctx.save();
-    ctx.translate(s.x + Math.sin(state.timer * 30) * pull * 2, s.y + Math.cos(state.timer * 27) * pull * 2);
-    ctx.rotate(ang);
-    ctx.scale(1 + pull * 0.35, 1 - pull * 0.15);
-    ctx.rotate(-ang + Math.sin(state.timer * 1.3) * 0.12);
-    ctx.font = '46px "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif';
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillStyle = "#000";   // 컬러 이모지도 fillStyle의 투명도를 따라가므로 불투명하게
-    ctx.shadowColor = "rgba(255, 190, 120, 0.8)";
-    ctx.shadowBlur = 14;
-    ctx.fillText("🧑‍🚀", 0, 0);
-    ctx.restore();
-    ctx.textBaseline = "alphabetic";
-
-    // 끌려갈수록 화면 가장자리가 붉게 어두워진다
-    if (pull > 0.05) {
-      const v = ctx.createRadialGradient(centerX, centerY, unit * 0.3, centerX, centerY, Math.hypot(width, height) / 2);
-      v.addColorStop(0, "rgba(60, 0, 0, 0)");
-      v.addColorStop(1, `rgba(60, 0, 0, ${pull * 0.55})`);
-      ctx.fillStyle = v;
-      ctx.fillRect(0, 0, width, height);
-    }
-
-    // 계기판: 거리와 끌어당기는 힘
-    const r = Math.hypot(astro.x, astro.y, astro.z);
-    label("🧑‍🚀 우주인 시점", 24, 148, 0.85, "left");
-    label(`블랙홀까지 ${r.toFixed(2)} AU (약 ${bigKorean(r * 1.496e8)} km)`, 24, 168, 0.8, "left");
-    label("끌어당기는 힘", 24, 188, 0.8, "left");
-    ctx.fillStyle = "rgba(255, 255, 255, 0.15)";
-    ctx.fillRect(110, 179, 120, 9);
-    ctx.fillStyle = pull > 0.7 ? "#ff6a3a" : "#ffb36b";
-    ctx.fillRect(110, 179, 120 * pull, 9);
   }
 
   // 조준 중: 출발점, 방향 화살표, 예상 경로
@@ -1450,16 +1292,13 @@ const solarSim = (function () {
 
   function draw() {
     updateCameraBasis();
-    const L = astro ? 0 : Math.log10(camera.dist);
+    const L = Math.log10(camera.dist);
     drawBackdrop(L);
-    if (!astro) drawOuter(L);
-    drawSolar(astro ? 1 : 1 - smooth(2.3, 3.5, L));
-    if (astro) drawAstro();
-    else {
-      drawHoleMarker();
-      drawAim();
-      drawScaleBar();
-    }
+    drawOuter(L);
+    drawSolar(1 - smooth(2.3, 3.5, L));
+    drawHoleMarker();
+    drawAim();
+    drawScaleBar();
   }
 
   // 블랙홀 이름표: 멀리 축소해서 블랙홀이 점처럼 작아지거나 안 보여도 어디 있는지 알 수 있게 한다
@@ -1519,7 +1358,7 @@ const solarSim = (function () {
     on("simZoomOut", () => zoomBy(2.5));
     on("simZoomIn", () => zoomBy(1 / 2.5));
     canvas.addEventListener("wheel", function (e) {
-      if (!active || state.mode !== "play" || astro) return;
+      if (!active || state.mode !== "play") return;
       e.preventDefault();
       zoomBy(Math.exp(e.deltaY * 0.003));
     }, { passive: false });
@@ -1548,7 +1387,6 @@ const solarSim = (function () {
     on("simJumpGalaxy", () => { camera.distTarget = 1.5e5 * LY; });
     on("simJumpUniverse", () => { camera.distTarget = HORIZON * 2.4; });
 
-    on("simAstro", () => { if (astro) exitAstro(); else enterAstro(); });
 
     on("simReset", function () {
       if (!active) return;
@@ -1576,10 +1414,6 @@ const solarSim = (function () {
     document.getElementById("simSpeed").textContent = SPEEDS[speedIndex] + "년/초";
     document.getElementById("simRealSize").classList.toggle("active", realSize);
     document.getElementById("simFocusName").textContent = camera.focus ? camera.focus.name : "-";
-    const astroBtn = document.getElementById("simAstro");
-    astroBtn.disabled = !bh;
-    astroBtn.textContent = astro ? "🚪 관찰 시점으로" : "🧑‍🚀 우주인 되기";
-    astroBtn.classList.toggle("active", !!astro);
     document.getElementById("simNext").disabled = !bh;
   }
 
