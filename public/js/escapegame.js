@@ -55,9 +55,9 @@ const escapeGame = (function () {
   function obstacleTable(seg) {
     if (seg < 2) return { debris: 5, satellite: 3, station: 1, ship: 2, meteor: 1 };
     if (seg < 4) return { meteor: 7, debris: 2, ship: 1 };
-    if (seg < 8) return { meteor: 4, planet: 1, ship: 1, debris: 1 };
-    if (seg < LAST) return { meteor: 4, planet: 1, ship: 2 };
-    return { meteor: 4, planet: 1, ship: 3, debris: 2 };
+    if (seg < 8) return { meteor: 4, giant: 1, ship: 1, debris: 1 };
+    if (seg < LAST) return { meteor: 4, giant: 1, ship: 2 };
+    return { meteor: 4, giant: 1, ship: 3, debris: 2 };
   }
 
   let active = false;
@@ -125,6 +125,67 @@ const escapeGame = (function () {
       g.lineWidth = R * 0.03;
       g.beginPath();
       g.arc(x + cr * 0.15, y + cr * 0.15, cr, Math.PI * 0.1, Math.PI * 1.1);
+      g.stroke();
+    }
+    g.restore();
+  }
+
+  // 거대 운석: 일반 운석보다 울퉁불퉁하고 어두우며, 갈라진 틈에서 붉은 빛이 새어 나온다 (부딪히면 위험하다는 표시)
+  function paintGiant(g, R) {
+    const n = 18, pts = [];
+    for (let i = 0; i < n; i++) {
+      const a = i / n * Math.PI * 2, r = R * rand(0.7, 0.96);
+      pts.push([Math.cos(a) * r, Math.sin(a) * r]);
+    }
+    // 바깥쪽 붉은 열기
+    const heat = g.createRadialGradient(0, 0, R * 0.6, 0, 0, R);
+    heat.addColorStop(0, "rgba(255, 90, 40, 0.35)");
+    heat.addColorStop(1, "rgba(255, 60, 20, 0)");
+    g.fillStyle = heat;
+    g.beginPath();
+    g.arc(0, 0, R, 0, Math.PI * 2);
+    g.fill();
+
+    g.beginPath();
+    pts.forEach(([x, y]) => g.lineTo(x * 0.93, y * 0.93));
+    g.closePath();
+    const grad = g.createRadialGradient(-R * 0.35, -R * 0.35, R * 0.1, 0, 0, R);
+    grad.addColorStop(0, "#8a7464");
+    grad.addColorStop(0.5, "#4a3a30");
+    grad.addColorStop(1, "#1a1310");
+    g.fillStyle = grad;
+    g.fill();
+    g.save();
+    g.clip();
+    // 크레이터
+    for (let i = 0; i < 9; i++) {
+      const a = rand(0, 6.28), r = rand(0, R * 0.65), cr = rand(R * 0.06, R * 0.17);
+      const x = Math.cos(a) * r, y = Math.sin(a) * r;
+      g.fillStyle = "rgba(0, 0, 0, 0.32)";
+      g.beginPath();
+      g.arc(x, y, cr, 0, Math.PI * 2);
+      g.fill();
+      g.strokeStyle = "rgba(255, 230, 210, 0.15)";
+      g.lineWidth = R * 0.02;
+      g.beginPath();
+      g.arc(x + cr * 0.15, y + cr * 0.15, cr, Math.PI * 0.1, Math.PI * 1.1);
+      g.stroke();
+    }
+    // 갈라진 틈 (붉게 빛남)
+    g.lineCap = "round";
+    for (let i = 0; i < 4; i++) {
+      let x = rand(-R * 0.5, R * 0.5), y = rand(-R * 0.5, R * 0.5);
+      g.strokeStyle = "rgba(255, 120, 50, 0.85)";
+      g.lineWidth = R * 0.025;
+      g.shadowColor = "rgba(255, 80, 20, 0.9)";
+      g.shadowBlur = R * 0.08;
+      g.beginPath();
+      g.moveTo(x, y);
+      for (let k = 0; k < 4; k++) {
+        x += rand(-R * 0.18, R * 0.18);
+        y += rand(-R * 0.18, R * 0.18);
+        g.lineTo(x, y);
+      }
       g.stroke();
     }
     g.restore();
@@ -281,9 +342,7 @@ const escapeGame = (function () {
     { name: "mars", c: ["#d9764a", "#b4532f", "#e39a6b"] },
     { name: "jupiter", c: ["#e8cfa6", "#c48a5a", "#f3e2c3", "#a8704a"] },
     { name: "saturn", c: ["#ecd9a8", "#cdb27a", "#f5e8c6"], ring: true },
-    { name: "neptune", c: ["#4f7fe0", "#3a62c2", "#6d9cf0"] },
-    { name: "ice", c: ["#bfe6ef", "#8cc6d6", "#e2f5f8"] },
-    { name: "rogue", c: ["#7a5c9c", "#5b4178", "#9a7cbc"] }
+    { name: "neptune", c: ["#4f7fe0", "#3a62c2", "#6d9cf0"] }
   ];
 
   function paintPlanet(g, R, pal) {
@@ -345,9 +404,25 @@ const escapeGame = (function () {
       satellite: [makeSprite(128, paintSatellite)],
       station: [makeSprite(256, paintStation)],
       ship: [makeSprite(128, paintShip)],
+      giant: [0, 1, 2].map(() => makeSprite(256, paintGiant)),
       planet: {}
     };
-    for (const pal of PLANET_PAL) sprites.planet[pal.name] = makeSprite(256, (g, R) => paintPlanet(g, R, pal));
+    for (const pal of PLANET_PAL) sprites.planet[pal.name] = farPlanet(makeSprite(256, (g, R) => paintPlanet(g, R, pal)));
+  }
+
+  // 배경 행성: 멀리 있는 것처럼 흐리게, 색을 빼고, 푸르스름하게 어둡게 만들어 둔다
+  function farPlanet(img) {
+    const c = document.createElement("canvas");
+    c.width = img.width;
+    c.height = img.height;
+    const g = c.getContext("2d");
+    g.filter = "blur(3px) saturate(0.5) brightness(0.65)";
+    g.drawImage(img, 0, 0);
+    g.filter = "none";
+    g.globalCompositeOperation = "source-atop";
+    g.fillStyle = "rgba(20, 30, 70, 0.35)";
+    g.fillRect(0, 0, c.width, c.height);
+    return c;
   }
 
 
@@ -455,13 +530,12 @@ const escapeGame = (function () {
     } else if (type === "ship") {
       const size = 28 * S;
       o = { size, hit: size * 0.55, vx: -rand(230, 330) * S, vy: 0, spin: 0, rot: 0 };
-    } else if (type === "planet") {
-      const pal = pick(PLANET_PAL);
-      const size = rand(60, 110) * S;
-      const pr = pal.ring ? size * 0.55 : size * 0.95;
-      o = { size, hit: pr * 0.95, vx: -rand(0, 20) * S, vy: 0, spin: 0, rot: 0, heavy: true, spriteImg: sprites.planet[pal.name] };
+    } else if (type === "giant") {
+      // 거대 운석: 크고 느리게 굴러오며, 블랙홀에도 거의 안 끌려간다
+      const size = rand(55, 95) * S;
+      o = { size, hit: size * 0.78, vx: -rand(10, 50) * S, vy: rand(-15, 15) * S, spin: rand(-0.35, 0.35), heavy: true };
       // 화면 위나 아래에 걸쳐서 나오게 해서 피할 길을 남긴다
-      o.y = Math.random() < 0.5 ? rand(-pr * 0.3, height * 0.3) : rand(height * 0.7, height + pr * 0.3);
+      o.y = Math.random() < 0.5 ? rand(-size * 0.3, height * 0.32) : rand(height * 0.68, height + size * 0.3);
     }
     o = Object.assign({}, base, o);
     o.x = width + o.size + 10;
@@ -523,7 +597,7 @@ const escapeGame = (function () {
       narrate(text, 3200);
       thump(seg === LAST ? 1.2 : 0.4);
       if (LANDMARK[seg]) {
-        const R = rand(140, 200) * S;
+        const R = rand(110, 170) * S;
         landmarks.push({ x: width + R, y: rand(height * 0.2, height * 0.8), R, img: sprites.planet[LANDMARK[seg]] });
       }
     }
@@ -541,7 +615,7 @@ const escapeGame = (function () {
       if (p.life <= 0) particles.splice(i, 1);
     }
     for (let i = landmarks.length - 1; i >= 0; i--) {
-      landmarks[i].x -= scroll * 0.25 * dt;
+      landmarks[i].x -= scroll * 0.12 * dt;   // 멀리 있어서 아주 느리게 지나간다
       if (landmarks[i].x < -landmarks[i].R * 2) landmarks.splice(i, 1);
     }
     for (const h of holes) h.flash = Math.max(0, h.flash - dt * 2);
@@ -734,7 +808,7 @@ const escapeGame = (function () {
     satellite: "인공위성에 부딪혔습니다",
     station: "우주 정거장에 부딪혔습니다",
     ship: "우주선과 부딪혔습니다",
-    planet: "행성에 부딪혔습니다"
+    giant: "거대 운석에 부딪혔습니다"
   };
 
   function score() { return Math.floor(dist / 10); }
@@ -884,6 +958,12 @@ const escapeGame = (function () {
       const len = Math.max(s.size, scroll * s.z * 0.03);
       ctx.fillRect(s.x, s.y, len, s.size);
     }
+    // 멀리 지나가는 행성 (배경): 흐리고 어둡게, 격자보다 뒤에
+    for (const l of landmarks) {
+      ctx.globalAlpha = 0.55;
+      ctx.drawImage(l.img, l.x - l.R, l.y - l.R, l.R * 2, l.R * 2);
+      ctx.globalAlpha = 1;
+    }
     drawGrid();
 
     // 떠나는 지구
@@ -891,13 +971,7 @@ const escapeGame = (function () {
       const R = height * 0.7 / (1 + dist / 250);
       earthSim.drawGlobe(-R * 0.35 - dist * 0.05 * S, height * 0.55, R, t * 4);
     }
-    for (const l of landmarks) {
-      ctx.globalAlpha = 0.85;
-      ctx.drawImage(l.img, l.x - l.R, l.y - l.R, l.R * 2, l.R * 2);
-      ctx.globalAlpha = 1;
-    }
 
-    for (const o of things) if (o.type === "planet") drawThing(o);
     for (const h of holes) drawField(h);
     for (const h of holes) {
       const keep = hole.flash;
@@ -905,7 +979,7 @@ const escapeGame = (function () {
       drawHole(h);
       hole.flash = keep;
     }
-    for (const o of things) if (o.type !== "planet") drawThing(o);
+    for (const o of things) drawThing(o);
     for (const h of holes) drawHoleLabel(h);
 
     for (const p of particles) {
