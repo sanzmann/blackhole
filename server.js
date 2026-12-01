@@ -55,6 +55,7 @@ app.post("/api/scores", async (req, res, next) => {
     const body = req.body && typeof req.body === "object" ? req.body : {};
     const name = typeof body.name === "string" ? body.name.trim() : "";
     const score = Number(body.score);
+    const seconds = Number(body.seconds);   // 게임에서 걸린 시간 (게임이 이미 보내고 있음)
     const place = typeof body.place === "string" ? body.place.slice(0, 30) : "";
     const clear = body.clear === true;
 
@@ -62,7 +63,8 @@ app.post("/api/scores", async (req, res, next) => {
     if (name.length < 2 || name.length > 12) {
       return res.status(400).json({ message: "2~12자 사이로 닉네임을 입력해 주세요." });
     }
-    if (!Number.isInteger(score) || score < 0 || score > 6000) {
+        // 1초에 최대 약 65점까지만 오를 수 있으니, 걸린 시간에 비해 너무 높으면 조작으로 본다
+    if (!Number.isInteger(score) || score < 0 || !Number.isFinite(seconds) || score > seconds * 70 + 100) {
       return res.status(400).json({ message: "점수가 올바르지 않습니다." });
     }
 
