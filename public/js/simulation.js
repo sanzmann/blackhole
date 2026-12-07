@@ -4,7 +4,7 @@
 //  [조작 단계] 도시 → 지구 → 태양계
 //    도시: 사람·자동차·건물·산을 삼키며 지구 표면이 내려다보일 때까지 커진다 (js/citysim.js)
 //    지구·태양계: 실제 물리로 계산하는 우주 시뮬레이터 (js/earthsim.js, js/solarsim.js)
-//    '우주 관측하기'를 고르면 도시·지구를 건너뛰고 태양계부터 바로 시작한다.
+//    '블랙홀 실험실'을 고르면 도시·지구를 건너뛰고 태양계부터 바로 시작한다.
 //
 //  [미니게임] 블랙홀 피하기: 우주인이 되어 장애물과 블랙홀을 피해 우주 끝까지 (js/escapegame.js)
 //
@@ -94,7 +94,7 @@ const state = {
   trans: null         // 레벨업 전환 정보
 };
 
-// mode: "play" 블랙홀 조종하기(도시부터), "observe" 우주 관측하기(태양계부터), "game" 미니게임 블랙홀 피하기
+// mode: "play" 블랙홀 성장기(도시부터), "observe" 블랙홀 실험실(태양계부터), "game" 미니게임 블랙홀 피하기
 const settings = { name: "", mode: "play" };
 
 // 블랙홀: 단계 사이를 넘어갈 때는 화면 가운데 기준 위치(x, y)와 반지름 r, 영상 단계에서는 화면 반지름 sr
@@ -834,7 +834,7 @@ function begin(mode, nickname) {
     return;
   }
 
-  // 조종하기는 도시부터, 관측하기는 도시와 지구를 건너뛰고 태양계부터
+  // 성장기는 도시부터, 실험실은 도시와 지구를 건너뛰고 태양계부터
   state.level = mode === "observe" ? LEVELS.length - 1 : 0;
   LEVELS[state.level].sim().start();
   startPlay();
@@ -981,7 +981,7 @@ function startBigBang() {
 
 
 // ===== 12. 엔딩 =====
-const MODE_LABELS = { play: "🎮 블랙홀 조종", observe: "🔭 우주 관측", game: "🧑‍🚀 블랙홀 피하기" };
+const MODE_LABELS = { play: "🌱 블랙홀 성장기", observe: "🔬 블랙홀 실험실", game: "🧑‍🚀 블랙홀 피하기" };
 
 function showEnding() {
   state.mode = "ending";
