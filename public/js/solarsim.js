@@ -25,6 +25,7 @@ const solarSim = (function () {
     { label: "⭐ 태양×10", m: 10, text: "태양의 10배" }
   ];
   const SPEEDS = [0.1, 0.25, 0.5, 1, 2, 5];   // 1초에 흐르는 시간 (년)
+  const AIM_SLOW = 0.15;                      // 조준하는 동안 시간이 흐르는 빠르기 (평소의 몇 배)
 
   // 행성의 실제 값: a 궤도 반지름(AU), m 질량(태양 = 1), R 반지름(AU)
   // hit: 블랙홀과 '부딪혔다'고 볼 거리 (AU). 실제 크기로는 너무 작아 맞히기 어려워서 크게 잡았다
@@ -414,7 +415,17 @@ const solarSim = (function () {
     renderPanel();
     panel.classList.remove("hidden");
     logBox.classList.remove("hidden");
+    document.body.classList.add("solar-on");
+    if (isSmall()) {
+      setFolded(true);
+      panel.classList.add("ready");   // 던지기 전: 접혀 있어도 질량 버튼은 보인다
+      const btn = document.getElementById("simFold");
+      btn.classList.remove("orb-btn");
+      btn.textContent = "🛸 조작 더 보기 ▴";
+    }
+    document.getElementById("simLogToggle").classList.remove("hidden");
     active = true;
+    labMissions.start();
     addLog("블랙홀의 질량을 고르고, 화면을 끌어서 던져 보세요.");
     addLog("휠로 확대·축소, 방향키로 시점 회전. 천체를 누르면 그 천체를 따라가요.");
     addLog("지구는 이미 블랙홀에 삼켜져 궤도가 비어 있어요.", true);
@@ -427,6 +438,26 @@ const solarSim = (function () {
     for (const k in keys) delete keys[k];
     panel.classList.add("hidden");
     logBox.classList.add("hidden");
+    document.getElementById("simLogToggle").classList.add("hidden");
+    document.body.classList.remove("solar-on");
+    labMissions.stop();
+  }
+
+  function isSmall() { return window.matchMedia("(max-width: 600px)").matches; }
+
+  // 설명 기록 접기
+  function setLogFolded(folded) {
+    logBox.classList.toggle("folded", folded);
+    const btn = document.getElementById("simLogToggle");
+    btn.classList.remove("has-new");
+    setFoldButton(btn, folded, "🪵", "기록", "기록 접기 ▴");
+  }
+
+  // 조작 패널 접기
+  function setFolded(folded) {
+    panel.classList.remove("ready");
+    panel.classList.toggle("folded", folded);
+    setFoldButton(document.getElementById("simFold"), folded, "🛸", "조작", "조작 접기 ▾");
   }
 
 
@@ -521,6 +552,7 @@ const solarSim = (function () {
           if (b.kind === "sun") sunGone = true;
           thump(1.2);
           shake(6);
+          labMissions.report("sink", { body: b });
         }
         continue;
       }
@@ -541,6 +573,7 @@ const solarSim = (function () {
       if (r > 40 && v2 / 2 - GM / r > 0) {
         b.ejected = true;
         addLog(`🚀 ${josa(b.name, "이", "가")} 태양계 밖으로 튕겨 나가고 있습니다.`);
+        labMissions.report("eject", { body: b });
       }
     }
   }
@@ -558,6 +591,7 @@ const solarSim = (function () {
     shake(5);
     addLog(`🕳️ ${josa(b.name, "이", "가")} 블랙홀에 삼켜졌습니다.`);
     if (b.kind === "sun") sunGone = true;
+    labMissions.report("destroy", { body: b });
   }
 
   // 조석 파괴: 블랙홀 쪽과 반대쪽에 걸리는 중력 차이로 천체가 길게 찢어진다
@@ -597,6 +631,7 @@ const solarSim = (function () {
     } else {
       addLog(`💥 ${josa(b.name, "이", "가")} 조석력에 부서졌습니다.`);
     }
+    labMissions.report("destroy", { body: b });
   }
 
 
@@ -616,24 +651,30 @@ const solarSim = (function () {
   function launch(a) {
     const v = aimVelocity(a);
     const M = MASSES[massIndex];
-    bh = { name: "블랙홀", kind: "bh", m: M.m, R: 0, x: a.p0.x, y: a.p0.y, vx: v.vx, vy: v.vy, px: 8, trail: [] };
+    // 따라가는 천체가 있으면 그 천체와 같이 움직이면서 던진 것으로 본다
+    // (토성을 따라가며 토성 쪽으로 던지면, 토성의 공전 속도에 뒤처지지 않고 토성 쪽으로 날아간다)
+    const f = camera.focus;
+    bh = { name: "블랙홀", kind: "bh", m: M.m, R: 0, x: a.p0.x, y: a.p0.y, vx: v.vx + f.vx, vy: v.vy + f.vy, px: 8, trail: [] };
     bodies.push(bh);
     renderPanel();
+    if (isSmall()) setFolded(true);   // 휴대폰에서는 던진 뒤 화면이 넓게 보이도록 접는다
     addLog(`🕳️ ${M.text} 질량의 블랙홀을 던졌습니다.`);
     addLog("방향키나 끌기로 시점을 돌리고, 행성을 눌러 가까이 다가가 보세요.");
     hintEl.textContent = "⌨️ 방향키·끌기: 시점 회전 · 휠: 확대/축소 · 천체 클릭: 따라가기";
   }
 
   // 지금 조준대로 던졌을 때 예상 경로 (현재 천체 위치가 그대로라고 가정)
+  // 따라가는 천체에서 본 경로라서, 그 천체가 받는 가속도만큼은 빼고 계산한다
   function predictPath(a) {
     const v = aimVelocity(a);
+    const f = camera.focus, af = accel(f.x, f.y, f);
     let x = a.p0.x, y = a.p0.y, vx = v.vx, vy = v.vy;
     const pts = [];
     for (let i = 0; i < 400; i++) {
       for (let k = 0; k < 4; k++) {
         const acc = accel(x, y, null);
-        vx += acc[0] * 0.002;
-        vy += acc[1] * 0.002;
+        vx += (acc[0] - af[0]) * 0.002;
+        vy += (acc[1] - af[1]) * 0.002;
         x += vx * 0.002;
         y += vy * 0.002;
       }
@@ -706,7 +747,7 @@ const solarSim = (function () {
   const CONTROL_KEYS = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "KeyW", "KeyA", "KeyS", "KeyD", "Equal", "Minus", "NumpadAdd", "NumpadSubtract"];
   window.addEventListener("keydown", function (e) {
     if (!active || state.mode !== "play" || !CONTROL_KEYS.includes(e.code)) return;
-    if (document.activeElement && document.activeElement.tagName === "INPUT") return;
+    if (document.activeElement && ["INPUT", "SELECT"].includes(document.activeElement.tagName)) return;
     keys[e.code] = true;
     e.preventDefault();   // 방향키로 페이지가 스크롤되지 않게
   });
@@ -719,9 +760,16 @@ const solarSim = (function () {
   function update(dt, simDt) {
     if (!active) return;
     // 1초에 흐르는 년 × 지난 시간 → 잘게 나눠서 계산 (가까이 지나갈 때 정확하게)
-    const simYears = SPEEDS[speedIndex] * simDt;
+    // 조준하는 동안에는 시간이 천천히 흐른다 (끄는 사이에 행성이 멀리 달아나지 않게)
+    const simYears = SPEEDS[speedIndex] * simDt * (aim ? AIM_SLOW : 1);
     const n = Math.min(150, Math.ceil(simYears / 0.0015));
+    const f = camera.focus, fx0 = f ? f.x : 0, fy0 = f ? f.y : 0;
     for (let i = 0; i < n; i++) step(simYears / n);
+    // 따라가는 천체가 움직인 만큼 출발 지점도 옮긴다 (화면에서 누른 자리에 그대로 있게)
+    if (aim && f) {
+      aim.p0.x += f.x - fx0;
+      aim.p0.y += f.y - fy0;
+    }
     years += simYears;
 
     const sun = bodies[0];
@@ -735,6 +783,15 @@ const solarSim = (function () {
       if (!noticed.leave && !bh.carrier && Math.hypot(bh.x - sun.x, bh.y - sun.y) > 45 && years > 1) {
         noticed.leave = true;
         addLog("🕳️ 블랙홀이 태양계를 지나쳐 멀어지고 있습니다. 「↺ 처음부터」로 다시 던져 볼 수 있어요.");
+      }
+      // 태양에서 45 AU 넘게 멀어졌고, 태양의 중력을 벗어날 만큼 빠르면 '탈출'
+      if (!noticed.escape && !bh.carrier && !sun.gone) {
+        const r = Math.hypot(bh.x - sun.x, bh.y - sun.y);
+        const v2 = Math.pow(bh.vx - sun.vx, 2) + Math.pow(bh.vy - sun.vy, 2);
+        if (r > 45 && v2 / 2 - GM / r > 0) {
+          noticed.escape = true;
+          labMissions.report("escape", { massIndex });
+        }
       }
     }
 
@@ -752,11 +809,14 @@ const solarSim = (function () {
       goneTimer += dt;
       if (goneTimer > 4 && !sunNoticeShown) {
         sunNoticeShown = true;
-        addLog("태양계의 중심이 사라졌습니다. 「엔딩 보기 →」를 누르면 블랙홀이 은하와 우주까지 삼킵니다.", true);
+        // 가벼운 블랙홀은 태양 속에 가라앉았을 뿐, 태양은 아직 남아 있다
+        addLog((sun.gone ? "태양계의 중심이 사라졌습니다." : "이제 태양 속에 블랙홀이 자리 잡았습니다.") +
+          " 「엔딩 보기 →」를 누르면 블랙홀이 은하와 우주까지 삼킵니다.", true);
         document.getElementById("simNext").classList.add("pulse");
       }
     }
     document.getElementById("simYear").textContent = years.toFixed(1) + "년";
+    renderFocusList();
 
     // ----- 카메라 -----
     const rot = 1.3 * dt;
@@ -1260,7 +1320,8 @@ const solarSim = (function () {
 
   // 축척 막대: 지금 화면이 얼마나 넓은지. km → AU → 광년으로 단위가 바뀐다
   function drawScaleBar() {
-    const worldLen = 200 * camera.dist / camera.F;   // 화면 200px에 해당하는 실제 길이 (AU)
+    const maxPx = Math.min(200, width * 0.42);             // 좁은 화면에서는 오른쪽 아래 버튼과 겹치지 않게 짧게
+    const worldLen = maxPx * camera.dist / camera.F;       // 화면 maxPx에 해당하는 실제 길이 (AU)
     const nice = (v) => {
       const p = Math.pow(10, Math.floor(Math.log10(v)));
       const m = v / p;
@@ -1281,7 +1342,7 @@ const solarSim = (function () {
       text = (ly >= 1e4 ? bigKorean(ly) : ly.toLocaleString()) + " 광년";
     }
     const len = au * camera.F / camera.dist;
-    const x = 24, y = 150;
+    const x = 24, y = height - 24;
     ctx.strokeStyle = "rgba(255, 255, 255, 0.7)";
     ctx.lineWidth = 1.5;
     ctx.beginPath();
@@ -1374,13 +1435,12 @@ const solarSim = (function () {
     });
 
     // 따라갈 천체 바꾸기
-    const cycle = (step) => {
-      const list = focusList();
-      if (!list.length) return;
-      setFocus(list[(list.indexOf(camera.focus) + step + list.length) % list.length]);
-    };
-    on("simFocusPrev", () => cycle(-1));
-    on("simFocusNext", () => cycle(1));
+    const select = document.getElementById("simFocusSelect");
+    select.addEventListener("change", function () {
+      const b = focusList().find(x => x.name === select.value);
+      if (b) setFocus(b);
+      select.blur();   // 고른 뒤에는 방향키로 다시 시점을 돌릴 수 있게
+    });
 
     // 한 번에 이동
     on("simJumpSolar", () => { setFocus(!bodies[0].gone ? bodies[0] : (bh || bodies[0])); camera.distTarget = 14; });
@@ -1388,10 +1448,15 @@ const solarSim = (function () {
     on("simJumpUniverse", () => { camera.distTarget = HORIZON * 2.4; });
 
 
+    on("simFold", () => setFolded(!panel.classList.contains("folded")));
+    on("simLogToggle", () => setLogFolded(!logBox.classList.contains("folded")));
+    on("simQuickReset", () => document.getElementById("simReset").click());
+
     on("simReset", function () {
       if (!active) return;
       document.getElementById("simNext").classList.remove("pulse");
       start();
+      hintEl.textContent = LEVELS[state.level].hint;   // 다시 '끌어서 던지기' 안내로
     });
     on("simNext", function () {
       if (!active || !bh) return;
@@ -1413,8 +1478,26 @@ const solarSim = (function () {
     });
     document.getElementById("simSpeed").textContent = SPEEDS[speedIndex] + "년/초";
     document.getElementById("simRealSize").classList.toggle("active", realSize);
-    document.getElementById("simFocusName").textContent = camera.focus ? camera.focus.name : "-";
+    renderFocusList();
     document.getElementById("simNext").disabled = !bh;
+    document.getElementById("simQuickReset").classList.toggle("hidden", !bh);
+  }
+
+  // 따라가기 목록: 지금 남아 있는 천체만 보여준다 (바뀌었을 때만 다시 만든다)
+  let focusNames = "";
+  function renderFocusList() {
+    const select = document.getElementById("simFocusSelect");
+    const list = focusList();
+    const names = list.map(b => b.name).join();
+    if (names !== focusNames) {
+      focusNames = names;
+      select.innerHTML = "";
+      for (const b of list) {
+        const icon = b.kind === "sun" ? "☀️" : b.kind === "bh" ? "🕳️" : "🪐";
+        select.add(new Option(`${icon} ${b.name}`, b.name));
+      }
+    }
+    if (camera.focus) select.value = camera.focus.name;
   }
 
   function addLog(text, important) {
@@ -1423,6 +1506,8 @@ const solarSim = (function () {
     if (important) p.className = "important";
     logBox.prepend(p);
     while (logBox.children.length > 6) logBox.lastChild.remove();
+    // 접어 둔 동안 새 기록이 생기면 통나무에 점을 찍어 알려준다
+    if (logBox.classList.contains("folded")) document.getElementById("simLogToggle").classList.add("has-new");
   }
 
 

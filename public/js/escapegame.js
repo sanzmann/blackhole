@@ -848,7 +848,7 @@ const escapeGame = (function () {
     try {
       const res = await fetch("/api/scores");
       const data = await res.json();
-      return data.scores;
+      return data.scores || [];   // 서버가 오류로 응답하면 scores가 없다
     } catch (err) {
       return [];   // 서버에 연결이 안 되면 빈 순위표
     }

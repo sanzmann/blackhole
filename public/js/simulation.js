@@ -52,6 +52,16 @@ function lerp(a, b, t) { return a + (b - a) * t; }
 function easeInOut(t) { return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2; }
 function maxDist() { return Math.hypot(width, height) / 2 + 40; }
 
+// 접기 버튼: 펼쳤을 때는 글자 버튼, 접었을 때는 이름표가 달린 떠 있는 행성 (css의 .orb-btn)
+function setFoldButton(btn, folded, icon, name, openText) {
+  btn.classList.toggle("orb-btn", folded);
+  btn.innerHTML = folded
+    ? `<span class="orb">${icon}</span><span class="orb-name">${name}</span>`
+    : `${icon} ${openText}`;
+  btn.title = folded ? "누르면 펼쳐져요" : "누르면 접혀요";
+  btn.setAttribute("aria-expanded", String(!folded));
+}
+
 function bigKorean(n) {
   if (n >= 1e12) return (n / 1e12).toFixed(1) + "조";
   if (n >= 1e8) return (n / 1e8).toFixed(1) + "억";
